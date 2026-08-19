@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticateTenant } from '../middleware/auth.js';
 import { recordUsage } from '../services/meterService.js';
+import { checkAllQuotas } from '../services/quotaService.js';
+import { getUsageEventByIdempotencyKey } from '../repositories/usageRepository.js';
 
 const router = Router();
 
@@ -16,12 +18,15 @@ const generateBodySchema = z.object({
 });
 
 /**
- * POST /generate (Simulated AI Generation Billable Action)
+ * POST /generate (Simulated AI Generation Billable Action with Quota Enforcement)
  * 
  * 1. Requires valid JWT authentication (via authenticateTenant middleware).
  * 2. Requires an Idempotency-Key header to guarantee at-most-once execution.
- * 3. Records 1 api_call event and token_count ai_tokens event.
- * 4. Responds with 200 and duplicate flag.
+ * 3. Enforces plan-tier quotas prior to recording consumption:
+ *    - Rejects with HTTP 402 (Payment Required) for Free tier quota exhaustion.
+ *    - Rejects with HTTP 429 (Too Many Requests) for Pro tier quota exhaustion.
+ * 4. Records 1 api_call event and token_count ai_tokens event only after passing quota.
+ * 5. Responds with HTTP 200 on success.
  */
 router.post('/generate', authenticateTenant, async (req, res) => {
   try {
@@ -45,25 +50,62 @@ router.post('/generate', authenticateTenant, async (req, res) => {
     }
 
     const { token_count } = bodyResult.data;
+    const tenant = req.tenant;
     const tenantId = req.tenantId;
 
-    // Record 1 api_call event with suffixed key
     const apiKey = `${trimmedKey}:api`;
-    const apiResult = await recordUsage(tenantId, 'api_call', 1, apiKey);
-
-    // Record token_count ai_tokens event with suffixed key
     const tokensKey = `${trimmedKey}:tokens`;
+
+    // Check if this idempotency key was ALREADY successfully recorded previously (idempotent replay)
+    const existingApiEvent = await getUsageEventByIdempotencyKey(apiKey);
+    const existingTokenEvent = await getUsageEventByIdempotencyKey(tokensKey);
+
+    if (existingApiEvent || existingTokenEvent) {
+      // Idempotent retry: return previously recorded state without re-evaluating quota or re-inserting
+      const tokensUsed = existingTokenEvent ? existingTokenEvent.quantity : token_count;
+      return res.status(200).json({
+        result: 'generated',
+        tokens_used: tokensUsed,
+        duplicate: true,
+      });
+    }
+
+    // 1. Check Quotas BEFORE recording any usage
+    const quotaResult = await checkAllQuotas(tenantId, tenant, token_count);
+
+    if (!quotaResult.allowed) {
+      const isFreePlan = tenant.plan_name === 'free' || (tenant.price_in_cents === 0);
+
+      if (isFreePlan) {
+        // Free plan exhaustion -> HTTP 402 Upgrade Required
+        return res.status(402).json({
+          error: 'upgrade_required',
+          message: 'You have reached your Free plan limit. Upgrade to Pro to continue.',
+          used: quotaResult.used,
+          limit: quotaResult.limit,
+        });
+      }
+
+      // Paid / Pro plan exhaustion -> HTTP 429 Quota Exceeded
+      return res.status(429).json({
+        error: 'quota_exceeded',
+        message: quotaResult.reason || 'Quota exceeded for the current billing cycle.',
+        used: quotaResult.used,
+        limit: quotaResult.limit,
+        remaining: 0,
+        retry_after: 'resets at start of next calendar month',
+      });
+    }
+
+    // 2. Quota check passed: Record usage events
+    const apiResult = await recordUsage(tenantId, 'api_call', 1, apiKey);
     const tokensResult = await recordUsage(tenantId, 'ai_tokens', token_count, tokensKey);
 
-    // If either event was already recorded for this idempotency key, flag duplicate as true
     const isDuplicate = apiResult.duplicate || tokensResult.duplicate;
-
-    // Note for existing duplicate: if it was duplicate, return the originally recorded token count if available
-    const actualTokensUsed = isDuplicate ? tokensResult.event.quantity : token_count;
 
     return res.status(200).json({
       result: 'generated',
-      tokens_used: actualTokensUsed,
+      tokens_used: token_count,
       duplicate: isDuplicate,
     });
   } catch (error) {
