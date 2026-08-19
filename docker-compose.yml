@@ -1,0 +1,14 @@
+version: '3.8'
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: huzi
+      POSTGRES_DB: billing
+    ports:
+      - "5432:5432"
+    volumes:
+      - billing_data:/var/lib/postgresql/data
+volumes:
+  billing_data:
