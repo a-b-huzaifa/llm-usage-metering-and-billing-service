@@ -6,6 +6,7 @@ import billableActionRoutes from './routes/billableAction.js';
 import usageRoutes from './routes/usage.js';
 import checkoutRoutes from './routes/checkout.js';
 import mockCompleteRoutes from './routes/mockComplete.js';
+import webhookRoutes from './routes/webhooks.js';
 import { authenticateTenant } from './middleware/auth.js';
 
 dotenv.config();
@@ -13,7 +14,18 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Standard middleware
+// ============================================================================
+// CRITICAL GOTCHA ON WEBHOOK BODY PARSING:
+// Signature verification requires the EXACT raw body bytes that were signed.
+// Express's global JSON middleware parses and re-serializes the body, mutating
+// whitespace and key ordering, which breaks cryptographic HMAC verification.
+// The webhook route MUST use express.raw({ type: 'application/json' }) mounted
+// BEFORE the global express.json() middleware, and strictly for this route only.
+// ============================================================================
+app.use('/webhooks', express.raw({ type: 'application/json' }), webhookRoutes);
+app.use('/api/webhooks', express.raw({ type: 'application/json' }), webhookRoutes);
+
+// Standard JSON middleware for all standard API endpoints
 app.use(express.json());
 
 // Health check endpoint
