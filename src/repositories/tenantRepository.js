@@ -48,9 +48,17 @@ export async function getTenantWithPlan(id) {
       p.name AS plan_name,
       p.api_call_limit,
       p.token_limit,
-      p.price_in_cents
+      p.price_in_cents,
+      s.status AS subscription_status
     FROM tenants t
     JOIN plans p ON t.plan_id = p.id
+    LEFT JOIN LATERAL (
+      SELECT status
+      FROM subscriptions
+      WHERE tenant_id = t.id
+      ORDER BY created_at DESC
+      LIMIT 1
+    ) s ON true
     WHERE t.id = $1;
   `;
   const result = await pool.query(query, [id]);

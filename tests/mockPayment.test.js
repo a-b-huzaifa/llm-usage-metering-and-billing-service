@@ -1,8 +1,10 @@
 import test, { describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { app } from '../src/index.js';
 import { pool } from '../src/db.js';
+import { getPlanByName, createTenant } from '../src/repositories/tenantRepository.js';
 import {
   generateSignedEvent,
   computeHmacSignature,
@@ -14,6 +16,7 @@ describe('Stage 7: Mock Checkout & Signed Event Generator Test Suite', () => {
   let baseUrl;
   let testTenant;
   let authToken;
+  const testRunId = Date.now();
   const secret = process.env.JWT_SECRET || 'fallback_secret_key';
   const webhookSecret = 'test_mock_webhook_secret_key_123';
 
@@ -27,16 +30,26 @@ describe('Stage 7: Mock Checkout & Signed Event Generator Test Suite', () => {
       });
     });
 
-    const tenantRes = await pool.query("SELECT id, email FROM tenants WHERE email = 'free-tenant@example.com'");
-    if (tenantRes.rows.length > 0) {
-      testTenant = tenantRes.rows[0];
-      authToken = jwt.sign({ tenantId: testTenant.id, email: testTenant.email }, secret, { expiresIn: '1d' });
-    }
+    const freePlan = await getPlanByName('free');
+    const passwordHash = await bcrypt.hash('Password123!', 10);
+
+    // Create dedicated isolated tenant for mock payment tests
+    testTenant = await createTenant({
+      name: 'Mock Payment Test Tenant',
+      email: `mock_pay_${testRunId}@example.com`,
+      passwordHash,
+      planId: freePlan.id,
+    });
+    authToken = jwt.sign({ tenantId: testTenant.id, email: testTenant.email }, secret, { expiresIn: '1d' });
   });
 
   after(async () => {
     if (server) {
       await new Promise((resolve) => server.close(resolve));
+    }
+    if (testTenant) {
+      await pool.query('DELETE FROM subscriptions WHERE tenant_id = $1', [testTenant.id]);
+      await pool.query('DELETE FROM tenants WHERE id = $1', [testTenant.id]);
     }
     await pool.end();
   });

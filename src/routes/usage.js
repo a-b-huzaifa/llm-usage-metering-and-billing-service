@@ -57,6 +57,7 @@ router.get('/usage', authenticateTenant, async (req, res) => {
       },
       total_cost_cents: costBreakdown.total_cost_cents,
       plan: tenant.plan_name || 'free',
+      subscription_status: tenant.subscription_status || null,
     });
   } catch (error) {
     console.error('Error fetching tenant usage summary:', error);

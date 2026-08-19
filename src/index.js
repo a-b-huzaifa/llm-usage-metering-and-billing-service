@@ -6,6 +6,7 @@ import billableActionRoutes from './routes/billableAction.js';
 import usageRoutes from './routes/usage.js';
 import checkoutRoutes from './routes/checkout.js';
 import mockCompleteRoutes from './routes/mockComplete.js';
+import cancelSubscriptionRoutes from './routes/cancelSubscription.js';
 import webhookRoutes from './routes/webhooks.js';
 import { authenticateTenant } from './middleware/auth.js';
 
@@ -47,6 +48,10 @@ app.use('/api', usageRoutes);
 // Mount mock checkout and payment completion routes
 app.use('/checkout', checkoutRoutes);
 app.use('/checkout', mockCompleteRoutes);
+
+// Mount subscription management routes
+app.use('/subscription', cancelSubscriptionRoutes);
+app.use('/api/subscription', cancelSubscriptionRoutes);
 
 // Protected placeholder route to demonstrate tenant isolation & auth middleware
 app.get('/api/protected/tenant-data', authenticateTenant, (req, res) => {

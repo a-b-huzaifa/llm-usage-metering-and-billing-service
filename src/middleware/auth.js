@@ -54,6 +54,20 @@ export async function authenticateTenant(req, res, next) {
       return res.status(401).json({ error: 'Unauthorized: Tenant account not found or deactivated' });
     }
 
+    // Check subscription status: if 'past_due' or 'canceled', override to Free plan limits
+    if (
+      tenant.plan_name === 'pro' &&
+      (tenant.subscription_status === 'canceled' || tenant.subscription_status === 'past_due')
+    ) {
+      console.warn(
+        `Tenant ${tenant.id} has plan_id=pro but subscription_status=${tenant.subscription_status} — enforcing Free limits`
+      );
+      tenant.api_call_limit = 1000;
+      tenant.token_limit = 100000;
+      tenant.plan_name = 'free';
+      tenant.price_in_cents = 0;
+    }
+
     // Attach verified tenant context to request
     req.tenantId = tenant.id;
     req.tenant = tenant;
