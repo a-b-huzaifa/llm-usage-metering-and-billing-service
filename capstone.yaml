@@ -1,0 +1,14 @@
+run: npm start
+seed: node seed.js
+test: npm test
+base_url: http://localhost:3000
+endpoints:
+  - POST /auth/register
+  - POST /auth/login
+  - GET /auth/me
+  - POST /generate
+  - GET /usage
+  - POST /checkout/create-session
+  - POST /checkout/:session_id/complete
+  - POST /subscription/cancel
+  - POST /webhooks/payment-events
