@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import authRoutes from './routes/auth.js';
 import billableActionRoutes from './routes/billableAction.js';
+import usageRoutes from './routes/usage.js';
 import { authenticateTenant } from './middleware/auth.js';
 
 dotenv.config();
@@ -24,6 +25,10 @@ app.use('/auth', authRoutes);
 // Mount billable action routes (POST /generate and POST /api/action/generate)
 app.use('/', billableActionRoutes);
 app.use('/api/action', billableActionRoutes);
+
+// Mount usage routes (GET /usage and GET /api/usage)
+app.use('/', usageRoutes);
+app.use('/api', usageRoutes);
 
 // Protected placeholder route to demonstrate tenant isolation & auth middleware
 app.get('/api/protected/tenant-data', authenticateTenant, (req, res) => {
