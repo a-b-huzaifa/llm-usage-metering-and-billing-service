@@ -2,6 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import authRoutes from './routes/auth.js';
+import billableActionRoutes from './routes/billableAction.js';
 import { authenticateTenant } from './middleware/auth.js';
 
 dotenv.config();
@@ -19,6 +20,10 @@ app.get('/health', (req, res) => {
 
 // Mount authentication routes
 app.use('/auth', authRoutes);
+
+// Mount billable action routes (POST /generate and POST /api/action/generate)
+app.use('/', billableActionRoutes);
+app.use('/api/action', billableActionRoutes);
 
 // Protected placeholder route to demonstrate tenant isolation & auth middleware
 app.get('/api/protected/tenant-data', authenticateTenant, (req, res) => {
